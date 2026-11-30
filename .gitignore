@@ -1,0 +1,11 @@
+datasets/
+outputs/
+checkpoints/
+lerobot/
+*.mp4
+*.png
+*.parquet
+*.safetensors
+__pycache__/
+*.py[cod]
+.DS_Store
