@@ -1,15 +1,25 @@
 #!/usr/bin/env bash
 # Train Cosmos3-Edge LoRA on Z0 pour_water (162 episodes, 8D left arm + gripper) on 2x 47GB RTX 4090.
+# Paths resolve automatically inside this repository (symlinks supported).
 # Usage:
-#   MODE=smoke DATASET_ROOT=./datasets/z0_pour_water_cosmos3 bash scripts/train_z0_cosmos3_lora.sh
-#   MODE=full  DATASET_ROOT=./datasets/z0_pour_water_cosmos3 bash scripts/train_z0_cosmos3_lora.sh
+#   MODE=smoke bash scripts/train_z0_cosmos3_lora.sh   # 5 episodes, 500 steps (~10 min overfit check)
+#   MODE=full  bash scripts/train_z0_cosmos3_lora.sh   # all 162 episodes, 16000 steps (4000 optimizer updates)
 
 set -euo pipefail
 
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MODE="${MODE:-smoke}"
 NUM_GPUS="${NUM_GPUS:-2}"
-DATASET_ROOT="${DATASET_ROOT:-./datasets/z0_pour_water_cosmos3}"
-OUT_BASE="${OUT_BASE:-./outputs}"
+DATASET_ROOT="${DATASET_ROOT:-${REPO_ROOT}/datasets/z0_pour_water_cosmos3}"
+OUT_BASE="${OUT_BASE:-${REPO_ROOT}/checkpoints}"
+
+if [[ -n "${PRETRAINED_PATH:-}" ]]; then
+  MODEL_PATH="${PRETRAINED_PATH}"
+elif [[ -d "${REPO_ROOT}/pretrained_models/Cosmos3-Edge" ]]; then
+  MODEL_PATH="${REPO_ROOT}/pretrained_models/Cosmos3-Edge"
+else
+  MODEL_PATH="lerobot/Cosmos3-Edge"
+fi
 
 if [[ "${MODE}" == "smoke" ]]; then
   EPISODES_ARG="--dataset.episodes=[0,1,2,3,4]"
@@ -36,7 +46,7 @@ fi
 
 accelerate launch --num_processes="${NUM_GPUS}" "$(which lerobot-train)" \
   --policy.type=cosmos3_edge \
-  --policy.pretrained_path=lerobot/Cosmos3-Edge \
+  --policy.pretrained_path="${MODEL_PATH}" \
   --policy.load_action_modules=false \
   --policy.gradient_checkpointing=true \
   --policy.use_state=true \

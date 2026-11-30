@@ -14,6 +14,8 @@ from lerobot.datasets.io_utils import load_stats, write_stats
 from lerobot.datasets.lerobot_dataset import LeRobotDataset
 from lerobot.scripts.convert_dataset_v21_to_v30 import convert_dataset
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
 
 CHANNEL_NAMES_8D = [
     "left_joint_0",
@@ -217,17 +219,29 @@ def add_quantiles_to_v30_stats(v30_dir: Path) -> None:
     write_stats(stats, v30_dir)
 
 
+def default_src_dirs() -> list[str]:
+    raw_root = REPO_ROOT / "raw_datasets/pour_water"
+    if raw_root.exists():
+        found = sorted(str(p) for p in raw_root.iterdir() if (p / "meta/info.json").exists())
+        if found:
+            return found
+    return [
+        str(REPO_ROOT / "raw_datasets/pour_water/2026.10.12"),
+        str(REPO_ROOT / "raw_datasets/pour_water/2026.11.17"),
+    ]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--src_dirs",
         nargs="+",
-        required=True,
-        help="One or more LeRobot v2.1 source dataset directories to merge.",
+        default=default_src_dirs(),
+        help="One or more LeRobot v2.1 source dataset directories to merge (defaults to raw_datasets/pour_water/*).",
     )
     parser.add_argument(
         "--out_dir",
-        default="./datasets/z0_pour_water_cosmos3",
+        default=str(REPO_ROOT / "datasets/z0_pour_water_cosmos3"),
     )
     parser.add_argument("--action_dim", type=int, default=8)
     args = parser.parse_args()

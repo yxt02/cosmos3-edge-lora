@@ -1,6 +1,13 @@
-datasets/
-outputs/
-checkpoints/
+raw_datasets/*
+!raw_datasets/.gitkeep
+datasets/*
+!datasets/.gitkeep
+pretrained_models/*
+!pretrained_models/.gitkeep
+checkpoints/*
+!checkpoints/.gitkeep
+outputs/*
+!outputs/.gitkeep
 lerobot/
 *.mp4
 *.png

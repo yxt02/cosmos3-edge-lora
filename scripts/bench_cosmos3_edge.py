@@ -18,6 +18,8 @@ from lerobot.policies.cosmos3.processor_cosmos3 import (
     make_cosmos3_pre_post_processors_from_pretrained,
 )
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
 
 def read_first_frame_chw(video_path: Path) -> torch.Tensor:
     """Read the first frame from an MP4 file as float32 [3, H, W] in [0, 1]."""
@@ -32,27 +34,42 @@ def read_first_frame_chw(video_path: Path) -> torch.Tensor:
     return torch.from_numpy(frame_rgb).permute(2, 0, 1).contiguous().float() / 255.0
 
 
+def find_sample_videos(dataset_dir: Path | None) -> list[Path] | None:
+    """Locate 3 camera videos from either v2.1 raw_datasets or v3.0 datasets."""
+    if dataset_dir is None or not dataset_dir.exists():
+        return None
+    v21_candidates = [
+        dataset_dir / "videos/chunk-000/observation.images.cam2/episode_000000.mp4",
+        dataset_dir / "videos/chunk-000/observation.images.cam4/episode_000000.mp4",
+        dataset_dir / "videos/chunk-000/observation.images.cam3/episode_000000.mp4",
+    ]
+    if all(p.exists() for p in v21_candidates):
+        return v21_candidates
+    v30_candidates = [
+        dataset_dir / "videos/observation.images.head/chunk-000/file-000.mp4",
+        dataset_dir / "videos/observation.images.hand_left/chunk-000/file-000.mp4",
+        dataset_dir / "videos/observation.images.hand_right/chunk-000/file-000.mp4",
+    ]
+    if all(p.exists() for p in v30_candidates):
+        return v30_candidates
+    return None
+
+
 def build_observation(policy: Cosmos3Policy, dataset_dir: Path | None, task_text: str) -> dict:
     """Build one observation dict matching the checkpoint's camera and state contract."""
     cam_keys = list(policy.config.image_features)
     obs: dict = {}
 
-    if dataset_dir is not None and dataset_dir.exists():
-        # Z0 v2.1 camera layout: cam2=head, cam4=hand_left, cam3=hand_right.
-        z0_videos = [
-            dataset_dir / "videos/chunk-000/observation.images.cam2/episode_000000.mp4",
-            dataset_dir / "videos/chunk-000/observation.images.cam4/episode_000000.mp4",
-            dataset_dir / "videos/chunk-000/observation.images.cam3/episode_000000.mp4",
-        ]
+    sample_videos = find_sample_videos(dataset_dir)
+    if sample_videos is not None:
         for idx, key in enumerate(cam_keys):
-            obs[key] = read_first_frame_chw(z0_videos[idx % len(z0_videos)])
-        obs["task"] = task_text
+            obs[key] = read_first_frame_chw(sample_videos[idx % len(sample_videos)])
     else:
         for key, feat in policy.config.image_features.items():
             c, h, w = feat.shape
             obs[key] = torch.rand(c, h, w, dtype=torch.float32)
-        obs["task"] = task_text
 
+    obs["task"] = task_text
     if "observation.state" in policy.config.input_features:
         state_shape = policy.config.input_features["observation.state"].shape
         obs["observation.state"] = torch.zeros(state_shape, dtype=torch.float32)
@@ -72,25 +89,37 @@ def save_video_mp4(frames_thwc: np.ndarray, out_path: Path, fps: float = 15.0) -
     writer.release()
 
 
+def default_checkpoint() -> str:
+    local_ckpt = REPO_ROOT / "pretrained_models/Cosmos3-Edge"
+    return str(local_ckpt) if local_ckpt.exists() else "lerobot/Cosmos3-Edge"
+
+
+def default_dataset_dir() -> str:
+    for candidate in (
+        REPO_ROOT / "datasets/z0_pour_water_cosmos3",
+        REPO_ROOT / "raw_datasets/pour_water/2026.11.17",
+    ):
+        if candidate.exists():
+            return str(candidate)
+    return ""
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--checkpoint", default="lerobot/Cosmos3-Edge")
+    parser.add_argument("--checkpoint", default=default_checkpoint())
     parser.add_argument(
         "--dataset_dir",
-        default="",
-        help="Optional local v2.1 dataset dir with observation.images.cam{2,3,4} to pull real frames from.",
+        default=default_dataset_dir(),
+        help="Optional dataset dir (v3.0 under datasets/ or v2.1 under raw_datasets/) to pull real frames from.",
     )
-    parser.add_argument(
-        "--task",
-        default="Pick up the french press and pour water into the cup.",
-    )
+    parser.add_argument("--task", default="Pick up the french press and pour water into the cup.")
     parser.add_argument("--state_dim", type=int, default=8)
     parser.add_argument("--fps", type=float, default=30.0)
     parser.add_argument("--view_h", type=int, default=160, help="Override view height (0 keeps checkpoint default).")
     parser.add_argument("--view_w", type=int, default=288, help="Override view width (0 keeps checkpoint default).")
     parser.add_argument("--compile", action="store_true", help="Enable torch.compile on decoder + VAE encoder.")
     parser.add_argument("--repeats", type=int, default=3, help="Timed runs per setting.")
-    parser.add_argument("--out_dir", default="./outputs/bench")
+    parser.add_argument("--out_dir", default=str(REPO_ROOT / "outputs/bench"))
     args = parser.parse_args()
 
     out_dir = Path(args.out_dir)

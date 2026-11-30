@@ -14,11 +14,13 @@ from lerobot.policies.cosmos3.configuration_cosmos3 import Cosmos3EdgeConfig
 from lerobot.policies.cosmos3.processor_cosmos3 import make_cosmos3_pre_post_processors
 from lerobot.utils.feature_utils import dataset_to_policy_features
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dataset_root", default="./datasets/z0_pour_water_cosmos3")
-    parser.add_argument("--out_dir", default="./outputs/verify")
+    parser.add_argument("--dataset_root", default=str(REPO_ROOT / "datasets/z0_pour_water_cosmos3"))
+    parser.add_argument("--out_dir", default=str(REPO_ROOT / "outputs/verify"))
     args = parser.parse_args()
 
     dataset_root = Path(args.dataset_root)
