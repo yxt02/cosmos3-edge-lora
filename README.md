@@ -1,6 +1,6 @@
 # cosmos3-edge-lora
 
-基于 Hugging Face **LeRobot**（`0.7.1`，commit `e5be0c16b`）整理的 **Cosmos3-Edge（4.6B 世界动作模型）** 完整流程，涵盖 **v2.1 $\rightarrow$ v3.0 数据集准备、双卡 47G LoRA 后训练、16GB 消费级显卡推理加速优化与预测视频可视化**。
+基于 Hugging Face **LeRobot**（`0.7.1`，commit `e5be0c16b`）整理的 **Cosmos3-Edge（4.6B 世界动作模型）** 完整流程，涵盖 **v2.1 $\rightarrow$ v3.0 数据集准备、双卡 47G 微调（1.4B 生成通路全量微调 & LoRA 对比）、16GB 消费级显卡推理加速优化与预测视频可视化**。
 
 ---
 
@@ -13,13 +13,14 @@ cosmos3-edge-lora/
 ├── raw_datasets/           # 原始 v2.1 数据集（如 raw_datasets/pour_water/{2026.10.12,2026.11.17}）
 ├── datasets/               # 转换后的 v3.0 数据集（默认读取 datasets/z0_pour_water_cosmos3）
 ├── pretrained_models/      # 本地预训练底座权重（可选 pretrained_models/Cosmos3-Edge；未放时自动走 Hub）
-├── checkpoints/            # 训练输出检查点（cosmos3_edge_z0_smoke / cosmos3_edge_z0_full）
+├── checkpoints/            # 训练输出检查点（LoRA 与 1.4B Full Tune 各自独立目录）
 ├── outputs/                # 推理测速与拼图检查结果（outputs/bench、outputs/verify）
 ├── scripts/
 │   ├── prepare_z0_cosmos3_dataset.py   # 多数据集合并、切片前 8 维并转 v3.0 + 计算 q01/q99
 │   ├── verify_z0_cosmos3_batch.py      # DataLoader 与 Cosmos3 拼图画布校验（不加载大模型权重）
 │   ├── bench_cosmos3_edge.py           # 16GB 显卡推理延迟/显存压测与预测视频保存
-│   └── train_z0_cosmos3_lora.sh        # 双卡 47G 4090 LoRA 冒烟与全量微调脚本
+│   ├── train_z0_cosmos3_full.sh        # 双卡 47G 生成通路全量微调（1.4B，推荐跨本体任务）
+│   └── train_z0_cosmos3_lora.sh        # 双卡 47G LoRA 微调（已关闭梯度检查点以拉满吞吐）
 ├── setup_env.sh            # 一键重建 conda 环境与 LeRobot 依赖
 └── requirements.txt        # 已验证环境的完整包版本快照
 ```
@@ -83,16 +84,27 @@ python scripts/verify_z0_cosmos3_batch.py
 
 ---
 
-## 5. 双卡 47G 4090 LoRA 后训练
+## 5. 双卡 47G 4090 后训练（1.4B 生成通路全量微调 vs LoRA）
 
-建议先跑 5 条轨迹、500 步过拟合冒烟测试（约 10 分钟），确认 `video_loss` 与 `action_loss` 正常下降后再启动全量 162 条轨迹训练（16,000 microsteps，Power EMA）：
+### 方案对比与选择建议
+
+| 方案 | 可训参数 | 适用场景 | 关键配置 |
+| --- | --- | --- | --- |
+| **生成通路全量微调**（`train_z0_cosmos3_full.sh`，推荐） | **~1.4B**（解冻全部 28 层 `gen` 流注意力/MLP、`vae2llm/llm2vae` 与动作投影；冻结理解通路与视觉编码器） | **跨本体/新视角迁移**（如 Franka $\rightarrow$ Z0 灵巧手），需同时重塑新本体的物理视频动力学与动作策略 | `lr=5e-5`, `weight_decay=0.05`, `batch_size=16`, `grad_accum=2`, Power EMA |
+| **LoRA 微调**（`train_z0_cosmos3_lora.sh`） | LoRA `r=16`（`q/k/v/o_proj_gen`）+ 全量动作投影 | 轻量基线对照、同本体换任务或极小样本防过拟合（已默认设 `GRAD_CKPT=false` 以充分利用 47G 显存提速） | `lr=5e-4`, `batch_size=12`, `grad_accum=2`, Power EMA |
+
+### 启动命令（均先跑 5 轨迹 500 步冒烟，再跑全量 162 轨迹）
 
 ```bash
-# 1. 冒烟测试（5 条轨迹，500 步）
-MODE=smoke bash scripts/train_z0_cosmos3_lora.sh
+# 1. 生成通路全量微调（1.4B，推荐）
+MODE=smoke bash scripts/train_z0_cosmos3_full.sh
+MODE=full  bash scripts/train_z0_cosmos3_full.sh
 
-# 2. 全量微调（162 条轨迹，16,000 步）
-MODE=full bash scripts/train_z0_cosmos3_lora.sh
+# 2. LoRA 微调（可选对照基线）
+MODE=smoke bash scripts/train_z0_cosmos3_lora.sh
+MODE=full  bash scripts/train_z0_cosmos3_lora.sh
 ```
 
-训练完成后，建议优先使用 `checkpoints/cosmos3_edge_z0_full/checkpoints/*/pretrained_model_ema` 下的 EMA 权重进行评测与真机部署。
+*(支持通过环境变量覆盖硬件参数，例如 `BATCH_SIZE=20 GRAD_ACCUM=1 MODE=full bash scripts/train_z0_cosmos3_full.sh` 或 `GRAD_CKPT=true` 省显存。)*
+
+训练完成后，建议优先使用 `checkpoints/*/checkpoints/*/pretrained_model_ema` 下的 EMA 权重进行评测与真机部署。

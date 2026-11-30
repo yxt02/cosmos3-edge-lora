@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Train Cosmos3-Edge LoRA on Z0 pour_water (162 episodes, 8D left arm + gripper) on 2x 47GB RTX 4090.
-# Paths resolve automatically inside this repository (symlinks supported).
+# Defaults gradient_checkpointing=false and batch_size=12 to utilize 47GB VRAM for faster throughput.
 # Usage:
 #   MODE=smoke bash scripts/train_z0_cosmos3_lora.sh   # 5 episodes, 500 steps (~10 min overfit check)
-#   MODE=full  bash scripts/train_z0_cosmos3_lora.sh   # all 162 episodes, 16000 steps (4000 optimizer updates)
+#   MODE=full  bash scripts/train_z0_cosmos3_lora.sh   # all 162 episodes, 16000 steps
 
 set -euo pipefail
 
@@ -12,6 +12,7 @@ MODE="${MODE:-smoke}"
 NUM_GPUS="${NUM_GPUS:-2}"
 DATASET_ROOT="${DATASET_ROOT:-${REPO_ROOT}/datasets/z0_pour_water_cosmos3}"
 OUT_BASE="${OUT_BASE:-${REPO_ROOT}/checkpoints}"
+GRAD_CKPT="${GRAD_CKPT:-false}"
 
 if [[ -n "${PRETRAINED_PATH:-}" ]]; then
   MODEL_PATH="${PRETRAINED_PATH}"
@@ -23,22 +24,22 @@ fi
 
 if [[ "${MODE}" == "smoke" ]]; then
   EPISODES_ARG="--dataset.episodes=[0,1,2,3,4]"
-  BATCH_SIZE=4
-  GRAD_ACCUM=2
-  STEPS=500
-  SAVE_FREQ=250
-  WARMUP=20
-  DECAY=500
-  OUT_DIR="${OUT_BASE}/cosmos3_edge_z0_smoke"
+  BATCH_SIZE="${BATCH_SIZE:-8}"
+  GRAD_ACCUM="${GRAD_ACCUM:-2}"
+  STEPS="${STEPS:-500}"
+  SAVE_FREQ="${SAVE_FREQ:-250}"
+  WARMUP="${WARMUP:-20}"
+  DECAY="${DECAY:-500}"
+  OUT_DIR="${OUT_BASE}/cosmos3_edge_z0_lora_smoke"
 elif [[ "${MODE}" == "full" ]]; then
   EPISODES_ARG=""
-  BATCH_SIZE=8
-  GRAD_ACCUM=4
-  STEPS=16000
-  SAVE_FREQ=4000
-  WARMUP=500
-  DECAY=16000
-  OUT_DIR="${OUT_BASE}/cosmos3_edge_z0_full"
+  BATCH_SIZE="${BATCH_SIZE:-12}"
+  GRAD_ACCUM="${GRAD_ACCUM:-2}"
+  STEPS="${STEPS:-16000}"
+  SAVE_FREQ="${SAVE_FREQ:-4000}"
+  WARMUP="${WARMUP:-500}"
+  DECAY="${DECAY:-16000}"
+  OUT_DIR="${OUT_BASE}/cosmos3_edge_z0_lora_full"
 else
   echo "Unknown MODE=${MODE}. Use MODE=smoke or MODE=full." >&2
   exit 1
@@ -48,7 +49,7 @@ accelerate launch --num_processes="${NUM_GPUS}" "$(which lerobot-train)" \
   --policy.type=cosmos3_edge \
   --policy.pretrained_path="${MODEL_PATH}" \
   --policy.load_action_modules=false \
-  --policy.gradient_checkpointing=true \
+  --policy.gradient_checkpointing="${GRAD_CKPT}" \
   --policy.use_state=true \
   --policy.idle_state=true \
   --policy.domain_id=0 \
@@ -80,4 +81,4 @@ accelerate launch --num_processes="${NUM_GPUS}" "$(which lerobot-train)" \
   --log_freq=25 \
   --num_workers=8 \
   --output_dir="${OUT_DIR}" \
-  --job_name="cosmos3_edge_z0_${MODE}"
+  --job_name="cosmos3_edge_z0_lora_${MODE}"
